@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.secrets.toml
+.streamlit/secrets.toml
+raw_games.csv
+raw_games.json
+*.png

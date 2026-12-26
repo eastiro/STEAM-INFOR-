@@ -1,16 +1,26 @@
 """Steam 赛博判词生成器 - 多用户版"""
 
-import time
-import requests
+import os
+
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib
 import streamlit as st
 
+from steam_api import SteamError, steam_response
+
 matplotlib.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei']
 matplotlib.rcParams['axes.unicode_minus'] = False
 
-API_KEY = st.secrets.get("STEAM_API_KEY", "4D697B2DBA5E784BAB38341625AF38DD")
+
+def get_api_key():
+    key = os.getenv("STEAM_API_KEY", "").strip()
+    if key:
+        return key
+    try:
+        return st.secrets.get("STEAM_API_KEY", "").strip()
+    except FileNotFoundError:
+        return ""
 
 
 def get_steam_id(input_str):
@@ -35,18 +45,16 @@ def get_steam_id(input_str):
 
 def resolve_vanity(vanity):
     url = "https://api.steampowered.com/ISteamUser/ResolveVanityURL/v0001/"
-    resp = requests.get(url, params={"key": API_KEY, "vanityurl": vanity})
-    data = resp.json()
-    if data["response"]["success"] == 1:
-        return data["response"]["steamid"]
+    data = steam_response(url, params={"key": API_KEY, "vanityurl": vanity})
+    if data.get("success") == 1:
+        return data.get("steamid")
     return None
 
 
 def fetch_player_summary(steam_id):
     url = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/"
-    resp = requests.get(url, params={"key": API_KEY, "steamids": steam_id})
-    data = resp.json()
-    players = data["response"].get("players", [])
+    data = steam_response(url, params={"key": API_KEY, "steamids": steam_id})
+    players = data.get("players", [])
     if players:
         p = players[0]
         return {
@@ -59,8 +67,8 @@ def fetch_player_summary(steam_id):
 
 def fetch_player_level(steam_id):
     url = "https://api.steampowered.com/IPlayerService/GetSteamLevel/v0001/"
-    resp = requests.get(url, params={"key": API_KEY, "steamid": steam_id})
-    return resp.json()["response"].get("player_level", 0)
+    data = steam_response(url, params={"key": API_KEY, "steamid": steam_id})
+    return data.get("player_level", 0)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -71,8 +79,10 @@ def fetch_games(steam_id):
         "include_appinfo": True, "include_played_free_games": True,
         "format": "json",
     }
-    resp = requests.get(url, params=params)
-    games = resp.json()["response"].get("games", [])
+    data = steam_response(url, params=params)
+    games = data.get("games", [])
+    if not games:
+        return pd.DataFrame()
     rows = []
     for g in games:
         rows.append({
@@ -182,15 +192,23 @@ if "history" not in st.session_state:
     st.session_state.history = []
 
 if analyze and steam_input:
+    API_KEY = get_api_key()
+    if not API_KEY:
+        st.error("请先在环境变量或 Streamlit Secrets 中设置 STEAM_API_KEY。")
+        st.stop()
     with st.spinner("正在查询 Steam..."):
-        sid = get_steam_id(steam_input)
+        try:
+            sid = get_steam_id(steam_input)
+            if sid:
+                summary = fetch_player_summary(sid)
+                df = fetch_games(sid)
+        except SteamError as error:
+            st.error(str(error))
+            st.stop()
 
     if not sid:
         st.error("没找到这个用户，检查一下链接对不对")
     else:
-        summary = fetch_player_summary(sid)
-        df = fetch_games(sid)
-
         if df.empty:
             st.warning("该用户游戏库为空或资料设置为私密，查不了")
         else:

@@ -1,27 +1,28 @@
 """从 Steam API 拉取游戏库数据"""
 
-import json
-import time
+import os
 import requests
 import pandas as pd
 
-API_KEY = "4D697B2DBA5E784BAB38341625AF38DD"
+from steam_api import SteamError, steam_response
+
 STEAM_ID = "76561199201163762"
 
 
 def get_owned_games():
     """获取拥有的所有游戏列表"""
     url = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/"
+    key = os.getenv("STEAM_API_KEY", "").strip()
+    if not key:
+        raise SteamError("请先设置 STEAM_API_KEY 环境变量。")
     params = {
-        "key": API_KEY,
+        "key": key,
         "steamid": STEAM_ID,
         "include_appinfo": True,
         "include_played_free_games": True,
         "format": "json",
     }
-    resp = requests.get(url, params=params)
-    data = resp.json()
-    return data["response"].get("games", [])
+    return steam_response(url, params).get("games", [])
 
 
 def get_game_details(app_id):
@@ -40,7 +41,13 @@ def get_game_details(app_id):
 
 def main():
     print("正在获取游戏库...")
-    games = get_owned_games()
+    try:
+        games = get_owned_games()
+    except SteamError as error:
+        raise SystemExit(str(error)) from None
+    if not games:
+        print("游戏库为空或未公开，保留已有数据。")
+        return
     print(f"共获取到 {len(games)} 个游戏")
 
     rows = []
